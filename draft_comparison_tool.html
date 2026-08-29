@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Draft Day Player Comparison Tool</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <style>
+    :root {
+      --bg-main: #0e1117;
+      --bg-card: #161b22;
+      --bg-card-hover: #1f242c;
+      --accent: #22c55e;
+      --accent-blue: #38bdf8;
+      --accent-purple: #a855f7;
+      --accent-gold: #eab308;
+      --text-muted: #8b949e;
+      --text-bright: #f0f6fc;
+      --border-color: #30363d;
+      --win-green: rgba(34, 197, 94, 0.15);
+      --win-border: #22c55e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: var(--bg-main); color: var(--text-bright); padding: 1.5rem; line-height: 1.5; }
+
+    header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border-color); margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem; }
+    h1 { font-size: 1.5rem; font-weight: 700; color: var(--text-bright); display: flex; align-items: center; gap: 0.5rem; }
+    .badge { background: #238636; color: white; font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 9999px; font-weight: 600; }
+    
+    .file-upload-btn {
+      background: #21262d; border: 1px solid var(--border-color); color: var(--text-bright);
+      padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; font-weight: 500;
+      transition: all 0.2s ease;
+    }
+    .file-upload-btn:hover { background: #30363d; border-color: var(--text-muted); }
+    #csvFileInput { display: none; }
+
+    .selector-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 1.5rem; }
+    @media (max-width: 768px) { .selector-grid { grid-template-columns: 1fr; } }
+
+    .search-box { position: relative; }
+    .search-box label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.35rem; color: var(--accent-blue); text-transform: uppercase; letter-spacing: 0.05em; }
+    .search-box input {
+      width: 100%; padding: 0.75rem 1rem; background: var(--bg-card); border: 1px solid var(--border-color);
+      border-radius: 8px; color: white; font-size: 1rem; outline: none; transition: border-color 0.2s;
+    }
+    .search-box input:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2); }
+
+    .autocomplete-list {
+      position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-card);
+      border: 1px solid var(--border-color); border-radius: 8px; margin-top: 4px; max-height: 220px;
+      overflow-y: auto; z-index: 50; display: none; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    .autocomplete-item { padding: 0.6rem 1rem; cursor: pointer; display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .autocomplete-item:hover { background: var(--bg-card-hover); }
+
+    .comparison-container { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media (max-width: 768px) { .comparison-container { grid-template-columns: 1fr; } }
+
+    .player-card {
+      background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px;
+      padding: 1.25rem; position: relative; overflow: hidden;
+    }
+    .player-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem; }
+    .player-name { font-size: 1.4rem; font-weight: 700; color: var(--text-bright); }
+    .player-meta { color: var(--text-muted); font-size: 0.85rem; margin-top: 0.2rem; }
+    .pos-pill {
+      font-weight: 700; font-size: 0.8rem; padding: 0.25rem 0.6rem; border-radius: 6px;
+      text-transform: uppercase; background: #30363d;
+    }
+    .pos-RB { background: rgba(234, 88, 12, 0.2); color: #fb923c; border: 1px solid rgba(234, 88, 12, 0.4); }
+    .pos-WR { background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); }
+    .pos-TE { background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); }
+    .pos-QB { background: rgba(234, 179, 8, 0.2); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.4); }
+
+    .section-title {
+      font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted);
+      margin: 1.25rem 0 0.5rem; font-weight: 700; display: flex; align-items: center; gap: 0.4rem;
+    }
+    .stat-row {
+      display: flex; justify-content: space-between; align-items: center; padding: 0.45rem 0.6rem;
+      border-radius: 6px; font-size: 0.9rem; margin-bottom: 0.25rem; background: rgba(255,255,255,0.02);
+    }
+    .stat-name { color: var(--text-muted); }
+    .stat-val { font-weight: 600; font-family: monospace; font-size: 0.95rem; }
+    .win-stat { background: var(--win-green); border-left: 3px solid var(--win-border); }
+
+    .summary-box {
+      grid-column: 1 / -1; background: #1f242c; border: 1px solid var(--border-color);
+      border-radius: 10px; padding: 1rem 1.25rem; margin-top: 1rem;
+    }
+    .summary-title { font-size: 0.9rem; font-weight: 700; margin-bottom: 0.5rem; color: var(--accent-gold); }
+    .summary-text { font-size: 0.875rem; color: var(--text-bright); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>⚡ Live Draft Comparison Tool <span class="badge">Volume & Opp Priority</span></h1>
+    <div>
+      <button class="file-upload-btn" onclick="document.getElementById('csvFileInput').click()">📂 Load CSV File</button>
+      <input type="file" id="csvFileInput" accept=".csv" />
+    </div>
+  </header>
+
+  <div class="selector-grid">
+    <div class="search-box">
+      <label>Player Option A</label>
+      <input type="text" id="inputA" placeholder="Type player name (e.g. Jahmyr Gibbs)..." autocomplete="off" />
+      <div id="listA" class="autocomplete-list"></div>
+    </div>
+    <div class="search-box">
+      <label>Player Option B</label>
+      <input type="text" id="inputB" placeholder="Type player name (e.g. Bijan Robinson)..." autocomplete="off" />
+      <div id="listB" class="autocomplete-list"></div>
+    </div>
+  </div>
+
+  <div class="comparison-container">
+    <div id="cardA" class="player-card">
+      <p style="color: var(--text-muted); text-align: center; padding: 2rem;">Select Player A above</p>
+    </div>
+    <div id="cardB" class="player-card">
+      <p style="color: var(--text-muted); text-align: center; padding: 2rem;">Select Player B above</p>
+    </div>
+    <div id="decisionSummary" class="summary-box" style="display: none;"></div>
+  </div>
+
+  <script>
+    let playersData = [];
+    let playerA = null;
+    let playerB = null;
+
+    // Fallback Initial Demo Data
+    const demoData = [
+      { RK: "1", Player: "Jahmyr Gibbs", Pos: "RB", Team: "DET", BYE: "6", Opp: "NO", PTS: "328", "SoS Rank": "1", "ADP (Sleeper)": "1", "P-RK": "RB1", Rush: "243", "RUSH YDS": "1223", "RUSH TD": "13", REC: "77", "REC YDS": "616", "REC TD": "5", "Rec/Tar Game": "4.5/5.5", "PTS (Projections)": "338", "Rush (Projections)": "264", "RUSH YDS (Projections)": "1306", "RUSH TD (Projections)": "15", "REC (Projections)": "71", "REC YDS (Projections)": "577", "REC TD (Projections)": "4", "Rec/Tar Game (Projections)": "4.2/5.4", "Auction $": "67", "Target Round": "1.10" },
+      { RK: "2", Player: "Bijan Robinson", Pos: "RB", Team: "ATL", BYE: "11", Opp: "@PIT", PTS: "331", "SoS Rank": "12", "ADP (Sleeper)": "2", "P-RK": "RB2", Rush: "287", "RUSH YDS": "1478", "RUSH TD": "7", REC: "79", "REC YDS": "820", "REC TD": "4", "Rec/Tar Game": "4.6/6.1", "PTS (Projections)": "330", "Rush (Projections)": "291", "RUSH YDS (Projections)": "1386", "RUSH TD (Projections)": "9", "REC (Projections)": "79", "REC YDS (Projections)": "735", "REC TD (Projections)": "4", "Rec/Tar Game (Projections)": "4.6/5.9", "Auction $": "65", "Target Round": "1.20" },
+      { RK: "3", Player: "Ja'Marr Chase", Pos: "WR", Team: "CIN", BYE: "6", Opp: "TB", PTS: "251", "SoS Rank": "8", "ADP (Sleeper)": "3", "WR1": "WR1", "P-RK": "WR1", Rush: "3", "RUSH YDS": "14", "RUSH TD": "", REC: "125", "REC YDS": "1412", "REC TD": "8", "Rec/Tar Game": "7.8/11.6", "PTS (Projections)": "260", "Rush (Projections)": "3", "RUSH YDS (Projections)": "17", "RUSH TD (Projections)": "", "REC (Projections)": "114", "REC YDS (Projections)": "1409", "REC TD (Projections)": "10", "Rec/Tar Game (Projections)": "6.7/9.9", "Auction $": "64", "Target Round": "1.30" },
+      { RK: "4", Player: "Puka Nacua", Pos: "WR", Team: "LAR", BYE: "11", Opp: "SF", PTS: "311", "SoS Rank": "25", "ADP (Sleeper)": "4", "P-RK": "WR2", Rush: "10", "RUSH YDS": "105", "RUSH TD": "1", REC: "129", "REC YDS": "1715", "REC TD": "10", "Rec/Tar Game": "8.1/10.4", "PTS (Projections)": "290", "Rush (Projections)": "14", "RUSH YDS (Projections)": "94", "RUSH TD (Projections)": "1", "REC (Projections)": "119", "REC YDS (Projections)": "1551", "REC TD (Projections)": "10", "Rec/Tar Game (Projections)": "7.0/9.8", "Auction $": "62", "Target Round": "1.40" }
+    ];
+
+    playersData = demoData;
+
+    // Load CSV handler
+    document.getElementById('csvFileInput').addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      Papa.parse(file, {
+        header: true,
+        skipEmptyLines: true,
+        complete: function (results) {
+          playersData = results.data;
+          alert(`Successfully loaded ${playersData.length} players!`);
+          if (playerA) selectPlayer(playerA.Player, 'A');
+          if (playerB) selectPlayer(playerB.Player, 'B');
+        }
+      });
+    });
+
+    // Autocomplete Setup
+    function setupAutocomplete(inputId, listId, slot) {
+      const input = document.getElementById(inputId);
+      const list = document.getElementById(listId);
+
+      input.addEventListener('input', function () {
+        const val = this.value.toLowerCase().trim();
+        list.innerHTML = '';
+        if (!val) { list.style.display = 'none'; return; }
+
+        const matches = playersData.filter(p => p.Player && p.Player.toLowerCase().includes(val)).slice(0, 8);
+        if (matches.length === 0) { list.style.display = 'none'; return; }
+
+        matches.forEach(p => {
+          const item = document.createElement('div');
+          item.className = 'autocomplete-item';
+          item.innerHTML = `<span><strong>${p.Player}</strong> <small style="color:var(--text-muted)">(${p.Pos} - ${p.Team || 'FA'})</small></span> <span style="color:var(--accent-blue)">Rank #${p.RK}</span>`;
+          item.addEventListener('click', () => {
+            input.value = p.Player;
+            list.style.display = 'none';
+            selectPlayer(p.Player, slot);
+          });
+          list.appendChild(item);
+        });
+        list.style.display = 'block';
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!input.contains(e.target) && !list.contains(e.target)) list.style.display = 'none';
+      });
+    }
+
+    setupAutocomplete('inputA', 'listA', 'A');
+    setupAutocomplete('inputB', 'listB', 'B');
+
+    function parseNum(val) {
+      const n = parseFloat(val);
+      return isNaN(n) ? 0 : n;
+    }
+
+    function parseTargets(recTarStr) {
+      if (!recTarStr || typeof recTarStr !== 'string') return 0;
+      const parts = recTarStr.split('/');
+      return parts.length > 1 ? parseFloat(parts[1]) || 0 : 0;
+    }
+
+    function selectPlayer(name, slot) {
+      const p = playersData.find(x => x.Player === name);
+      if (!p) return;
+      if (slot === 'A') playerA = p;
+      if (slot === 'B') playerB = p;
+      renderCards();
+    }
+
+    function renderCards() {
+      if (playerA) renderPlayerCard(playerA, 'cardA', playerB);
+      if (playerB) renderPlayerCard(playerB, 'cardB', playerA);
+      renderSummary();
+    }
+
+    function renderPlayerCard(p, containerId, opponent) {
+      const container = document.getElementById(containerId);
+
+      // Volume & Opportunity Metrics
+      const projTouches = parseNum(p["Rush (Projections)"]) + parseNum(p["REC (Projections)"]);
+      const oppProjTouches = opponent ? parseNum(opponent["Rush (Projections)"]) + parseNum(opponent["REC (Projections)"]) : 0;
+
+      const projTarPerGame = parseTargets(p["Rec/Tar Game (Projections)"]);
+      const oppProjTarPerGame = opponent ? parseTargets(opponent["Rec/Tar Game (Projections)"]) : 0;
+
+      const projTDs = parseNum(p["RUSH TD (Projections)"]) + parseNum(p["REC TD (Projections)"]) + parseNum(p["PASS TD (Projections)"]);
+      const oppProjTDs = opponent ? parseNum(opponent["RUSH TD (Projections)"]) + parseNum(opponent["REC TD (Projections)"]) + parseNum(opponent["PASS TD (Projections)"]) : 0;
+
+      const projPts = parseNum(p["PTS (Projections)"]);
+      const oppProjPts = opponent ? parseNum(opponent["PTS (Projections)"]) : 0;
+
+      const adp = parseNum(p["ADP (Sleeper)"]);
+      const rk = parseNum(p.RK);
+      const adpValueDiff = adp && rk ? (adp - rk) : null;
+
+      function compareClass(val, oppVal, higherIsBetter = true) {
+        if (!opponent || val === oppVal) return '';
+        if (higherIsBetter) return val > oppVal ? 'win-stat' : '';
+        return val < oppVal ? 'win-stat' : '';
+      }
+
+      container.innerHTML = `
+        <div class="player-header">
+          <div>
+            <div class="player-name">${p.Player}</div>
+            <div class="player-meta">${p.Team || 'FA'} · Bye Wk ${p.BYE || 'N/A'} · Wk 1 Opp: ${p.Opp || 'N/A'}</div>
+          </div>
+          <span class="pos-pill pos-${p.Pos}">${p["P-RK"] || p.Pos}</span>
+        </div>
+
+        <div class="section-title">🎯 Volume & Opportunity Core</div>
+        <div class="stat-row ${compareClass(projTouches, oppProjTouches)}">
+          <span class="stat-name">Proj. Total Touches (Carries + Rec)</span>
+          <span class="stat-val">${projTouches > 0 ? projTouches.toFixed(0) : '—'}</span>
+        </div>
+        <div class="stat-row ${compareClass(projTarPerGame, oppProjTarPerGame)}">
+          <span class="stat-name">Proj. Targets / Game</span>
+          <span class="stat-val">${projTarPerGame > 0 ? projTarPerGame.toFixed(1) : '—'}</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-name">Rec / Target Split (Proj.)</span>
+          <span class="stat-val">${p["Rec/Tar Game (Projections)"] || '—'}</span>
+        </div>
+        <div class="stat-row ${compareClass(projTDs, oppProjTDs)}">
+          <span class="stat-name">Proj. Total Touchdowns</span>
+          <span class="stat-val">${projTDs > 0 ? projTDs.toFixed(0) : '—'}</span>
+        </div>
+
+        <div class="section-title">📊 Scoring & Draft Market Value</div>
+        <div class="stat-row ${compareClass(projPts, oppProjPts)}">
+          <span class="stat-name">Projected Points (0.5 PPR)</span>
+          <span class="stat-val" style="color:var(--accent);">${p["PTS (Projections)"] || '—'}</span>
+        </div>
+        <div class="stat-row ${compareClass(rk, opponent ? parseNum(opponent.RK) : 0, false)}">
+          <span class="stat-name">Overall Rank / Target Round</span>
+          <span class="stat-val">#${p.RK} (${p["Target Round"] || '—'})</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-name">Sleeper ADP (Draft Value)</span>
+          <span class="stat-val">${adp || '—'} ${adpValueDiff !== null ? `<span style="font-size:0.8rem; color:${adpValueDiff >= 0 ? 'var(--accent)' : '#ef4444'}">(${adpValueDiff >= 0 ? '+' : ''}${adpValueDiff.toFixed(1)} val)</span>` : ''}</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-name">Strength of Schedule Rank (1=Easiest)</span>
+          <span class="stat-val">${p["SoS Rank"] || '—'}</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-name">Auction Value ($)</span>
+          <span class="stat-val" style="color:var(--accent-gold);">$${p["Auction $"] || '0'}</span>
+        </div>
+      `;
+    }
+
+    function renderSummary() {
+      const summaryBox = document.getElementById('decisionSummary');
+      if (!playerA || !playerB) { summaryBox.style.display = 'none'; return; }
+
+      const touchesA = parseNum(playerA["Rush (Projections)"]) + parseNum(playerA["REC (Projections)"]);
+      const touchesB = parseNum(playerB["Rush (Projections)"]) + parseNum(playerB["REC (Projections)"]);
+
+      const tarA = parseTargets(playerA["Rec/Tar Game (Projections)"]);
+      const tarB = parseTargets(playerB["Rec/Tar Game (Projections)"]);
+
+      const ptsA = parseNum(playerA["PTS (Projections)"]);
+      const ptsB = parseNum(playerB["PTS (Projections)"]);
+
+      let volumeAdv = '';
+      if (touchesA > 0 || touchesB > 0) {
+        if (touchesA > touchesB) volumeAdv = `<strong>${playerA.Player}</strong> leads projected touch volume (+${(touchesA - touchesB).toFixed(0)} total touches).`;
+        else if (touchesB > touchesA) volumeAdv = `<strong>${playerB.Player}</strong> leads projected touch volume (+${(touchesB - touchesA).toFixed(0)} total touches).`;
+      }
+
+      let targetAdv = '';
+      if (tarA > 0 || tarB > 0) {
+        if (tarA > tarB) targetAdv = `<strong>${playerA.Player}</strong> holds target share advantage (${tarA.toFixed(1)} vs ${tarB.toFixed(1)} tgt/g).`;
+        else if (tarB > tarA) targetAdv = `<strong>${playerB.Player}</strong> holds target share advantage (${tarB.toFixed(1)} vs ${tarA.toFixed(1)} tgt/g).`;
+      }
+
+      summaryBox.innerHTML = `
+        <div class="summary-title">⏱️ On-the-Clock Decision Helper</div>
+        <div class="summary-text">
+          <p>• <strong>Volume Edge:</strong> ${volumeAdv || 'Touches are relatively even or position-dependent.'}</p>
+          ${targetAdv ? `<p>• <strong>Passing Game Floor:</strong> ${targetAdv}</p>` : ''}
+          <p>• <strong>Projections:</strong> ${ptsA >= ptsB ? playerA.Player : playerB.Player} holds higher projected half-PPR points (${Math.max(ptsA, ptsB)} vs ${Math.min(ptsA, ptsB)}).</p>
+        </div>
+      `;
+      summaryBox.style.display = 'block';
+    }
+
+    // Default initialization with Top 2 players
+    selectPlayer("Jahmyr Gibbs", "A");
+    selectPlayer("Bijan Robinson", "B");
+    document.getElementById('inputA').value = "Jahmyr Gibbs";
+    document.getElementById('inputB').value = "Bijan Robinson";
+  </script>
+</body>
+</html>
